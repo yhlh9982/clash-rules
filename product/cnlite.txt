@@ -46,6 +46,7 @@
 +.360buyinternational.com
 +.360chou.com
 +.360daikuan.com
++.360dlcdn.com
 +.360huzhubao.com
 +.360jie.com
 +.360jinrong.net
@@ -58,6 +59,7 @@
 +.360safe.com
 +.360scdn.com
 +.360shouji.com
++.360shuke.com
 +.360sjyh.cn
 +.360so.com
 +.360sou.cn
@@ -783,6 +785,7 @@
 +.cctime.com
 +.cctv.cn
 +.cctv.com
++.cctv.com.cn
 +.cctv4g.com
 +.cctvlib.cn
 +.cctvlib.com.cn
@@ -1078,6 +1081,7 @@
 +.clusterconnection.com
 +.cm.baidu.com
 +.cmbc.com.cn
++.cmgadx.com
 +.cmpassport.com
 +.cn-beijing.aliyuncs.com
 +.cn-chengdu.aliyuncs.com
@@ -1230,6 +1234,7 @@
 +.devui.design
 +.dfkhgj.com
 +.dgtle.com
++.dhrest.com
 +.dhsvc.cn
 +.dianwoda.cn
 +.dianwoda.com
@@ -2271,6 +2276,7 @@
 +.jwview.com
 +.jxnews.com.cn
 +.jxpp.com
++.jyimg.com
 +.jzt.jd.com
 +.jztvnews.com
 +.ka9bv.cn
@@ -2934,6 +2940,8 @@
 +.qianxun.com
 +.qianzhan.com
 +.qidian.com
++.qifu.com
++.qifu.tech
 +.qihoo.com
 +.qihoo.net
 +.qihuapi.cn
@@ -3090,6 +3098,7 @@
 +.shidianguji.com
 +.shifen.com
 +.shihuo.cn
++.shihuocdn.cn
 +.shobserver.cn
 +.shobserver.com
 +.shoppingads.cn
@@ -3621,6 +3630,7 @@
 +.vfcdnrd.com
 +.vg.com
 +.videoxiaoyouxi.com
++.vipbaihe.com
 +.vipmro.com
 +.vipmro.net
 +.vlabimg.com
@@ -3998,6 +4008,7 @@
 +.youpin.com.cn
 +.youth.cn
 +.yowhale.com
++.yspapp.cn
 +.ytxptd.cn
 +.ytxptz.cn
 +.yuewen.com
