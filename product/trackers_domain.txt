@@ -598,6 +598,7 @@ stairs.lat
 stargrave.org
 static.46.73.46.78.clients.your-server.de
 static.54.161.216.95.clients.your-server.de
+static.nyap2p.com
 staticfile-bobcat.wasmer.app
 storage.groupees.com
 su-data.com
@@ -1265,6 +1266,7 @@ ttk.pp.ua
 ttk2.nbaonlineservice.com
 ttr.croco.net
 ttracker.just-h.party
+tycho.sytes.net
 u.peer-exchange.download
 u4.trakx.crim.ist
 u6.trakx.crim.ist
