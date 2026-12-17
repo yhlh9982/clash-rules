@@ -1,5 +1,5 @@
 #litepan 验证
-oauth.litepan.top
++.litepan.top
 
 # 中转站 api地址
 #ekan8
