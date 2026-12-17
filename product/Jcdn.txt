@@ -17,6 +17,7 @@
 +.idsduf.com
 +.jueduibupao.top
 +.linuxlh.xin
++.litepan.top
 +.ltdns.top
 +.lxyun.xyz
 +.mojcn.com
@@ -36,4 +37,3 @@
 +.yh82l3dsytxzf8.com
 api.dzzi.org
 api.eppppp.top
-oauth.litepan.top

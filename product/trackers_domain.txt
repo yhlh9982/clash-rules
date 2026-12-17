@@ -632,6 +632,7 @@ t1.itrus.su
 t1.leech.ie
 t1.pow7.com
 t1.tokhmi.xyz
+t1.torrentstream.org
 t2.itrus.su
 t2.leech.ie
 t2.pow7.com
@@ -1041,6 +1042,7 @@ tracker.openbittorrent.com
 tracker.openbittorrrent.com
 tracker.openbtba.com
 tracker.opendev.cloud
+tracker.openface.co
 tracker.opentorrent.top
 tracker.opentracker.se
 tracker.opentrackr.com
