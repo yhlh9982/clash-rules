@@ -1,6 +1,9 @@
 #litepan 验证
 +.litepan.top
 
+#网页版chatbox
++.chatboxai.app
+
 # 中转站 api地址
 #ekan8
 +.ekanw.com
