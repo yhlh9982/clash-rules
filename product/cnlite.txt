@@ -190,11 +190,14 @@
 +.adnet.sohu.com
 +.adping.qq.com
 +.adpm.app.qq.com
++.ads-api.tiktok.com
++.ads-sg.tiktok.com
 +.ads-union.jd.com
 +.ads.music.126.net
 +.ads.service.kugou.com
 +.ads.sina.com
 +.ads.sohu.com
++.ads.tiktok.com
 +.ads.uc.cn
 +.ads.union.jd.com
 +.ads3-normal-hl.zijieapi.com
@@ -250,6 +253,7 @@
 +.aiganggu.com
 +.aigc-cloud.com
 +.aihst8.com
++.aipage.cn
 +.aipage.com
 +.aireads.cn
 +.airstarfinance.net
@@ -374,6 +378,7 @@
 +.amemv.com
 +.amemv.net
 +.ami-alliance.org.cn
++.analytics-sg.tiktok.com
 +.analytics.163.com
 +.analytics.tiktok.com
 +.anav.com
@@ -485,6 +490,7 @@
 +.baiducontent.com
 +.baidupcs.com
 +.baidustatic.com
++.baiduyijian.com
 +.baiduyuncdn.cn
 +.baiduyuncdn.com
 +.baiduyuncdn.net
@@ -512,6 +518,7 @@
 +.bce-cdn.com
 +.bce-cdn.net
 +.bcebos.com
++.bcehost.com
 +.bcelive.com
 +.bcfmglobal.com
 +.bcvbw.com
@@ -808,7 +815,9 @@
 +.cankaoxiaoxi.com
 +.capcut.cn
 +.capcut.com
++.capcutapi.com
 +.capcutcdn-us.com
++.capcutstatic.com
 +.cb.baidu.com
 +.cbinews.com
 +.cbjs.baidu.com
@@ -1161,6 +1170,7 @@
 +.cmgadx.com
 +.cmpassport.com
 +.cn-beijing.aliyuncs.com
++.cn-beijing.maas.aliyuncs.com
 +.cn-chengdu.aliyuncs.com
 +.cn-guangzhou.aliyuncs.com
 +.cn-hangzhou.aliyuncs.com
@@ -1260,6 +1270,7 @@
 +.cy.com
 +.cyol.com
 +.cyol.net
++.cysuo.com
 +.cyzone.cn
 +.cza84.cn
 +.cztv.com
@@ -1275,6 +1286,7 @@
 +.danjuanfunds.com
 +.danniao.com
 +.dao123.com
++.dashscope.aliyuncs.com
 +.data.mistat.india.xiaomi.com
 +.data.mistat.intl.xiaomi.com
 +.data.mistat.rus.xiaomi.com
@@ -1378,6 +1390,7 @@
 +.doubanio.com
 +.doubao-dev.com
 +.doubao.com
++.doubao.link
 +.doubaoapps.com
 +.doubaocdn.com
 +.doubo03.com
@@ -3452,6 +3465,7 @@
 +.tencentcloudapi.com
 +.tencentcloudclub.com
 +.tencentcloudcr.com
++.tencentcloudmaas.com
 +.tencentcloudmarket.com
 +.tencentcloudns.com
 +.tencentcloudsec.com
@@ -3471,6 +3485,7 @@
 +.tencentgames.com
 +.tencentid.com
 +.tencentidentity.com
++.tencentmaas.com
 +.tencentmiying.com
 +.tencentmusic.com
 +.tencentproxy.com
