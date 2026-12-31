@@ -1118,6 +1118,7 @@ tracker.srv00.com
 tracker.startwork.cv
 tracker.supertracker.net
 tracker.sushirave.net
+tracker.swarm.vrma.dev
 tracker.swateam.org.uk
 tracker.swifte.space
 tracker.sylphix.com

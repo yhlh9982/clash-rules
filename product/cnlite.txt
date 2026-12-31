@@ -1478,6 +1478,7 @@
 +.eefcdn.com
 +.eefocus.com
 +.eeo.com.cn
++.effirst.com
 +.egsea.com
 +.eiv.baidu.com
 +.ele.me
