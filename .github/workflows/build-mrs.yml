@@ -1,0 +1,120 @@
+name: Build and Publish MRS
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 06:30 Asia/Shanghai (UTC+8)
+    - cron: "30 22 * * *"
+  push:
+    branches: [master]
+    paths:
+      - "data/**"
+      - "scripts/**"
+      - "requirements.txt"
+      - ".github/workflows/build-mrs.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clash-rules-mrs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run parser tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install latest stable Mihomo
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import urllib.request
+
+          api = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
+          request = urllib.request.Request(api, headers={"User-Agent": "clash-rules-builder"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              release = json.load(response)
+
+          tag = release["tag_name"]
+          assets = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
+          candidates = [
+              f"mihomo-linux-amd64-v1-{tag}.gz",
+              f"mihomo-linux-amd64-compatible-{tag}.gz",
+              f"mihomo-linux-amd64-{tag}.gz",
+          ]
+          asset_name = next((name for name in candidates if name in assets), None)
+          if asset_name is None:
+              raise SystemExit(f"找不到适用于 linux/amd64 的 Mihomo release 资产：{tag}")
+          print(f"Selected Mihomo: {asset_name}")
+          with urllib.request.urlopen(assets[asset_name], timeout=120) as response:
+              compressed = response.read()
+          import gzip
+          with open("mihomo", "wb") as output:
+              output.write(gzip.decompress(compressed))
+          PY
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: Collect and normalize rules
+        run: python scripts/collect_rules.py
+
+      - name: Convert product TXT to MRS
+        run: python scripts/build_mrs.py --mihomo ./mihomo
+
+      - name: Verify MRS artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d dist
+          shopt -s nullglob
+          files=(dist/*.mrs)
+          test "${#files[@]}" -gt 0
+          printf 'Built %s MRS files\n' "${#files[@]}"
+          ls -lh dist/*.mrs
+
+      - name: Commit readable product files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
+            echo "请从 master 分支运行发布工作流。" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A product
+          if git diff --cached --quiet; then
+            echo "product/ has no changes"
+          else
+            git commit -m "Update generated readable rule products"
+            git push origin HEAD:master
+          fi
+
+      - name: Publish MRS files
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tracker-rules
+          target_commitish: master
+          name: Clash Rules
+          body: "Automatically generated Mihomo MRS rule sets."
+          files: dist/*.mrs
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: false
