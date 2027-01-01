@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect, normalize and merge Clash rule sources into human-readable product files."""
 
+import codecs
 import ipaddress
 import json
 import re
@@ -34,9 +35,25 @@ META_RULES_GEOSITE_BASE_URL = "https://raw.githubusercontent.com/MetaCubeX/meta-
 HTTP_TIMEOUT = (15, 60)
 MANIFEST = []
 
+# Strip common invisible prefixes that can prevent a comment marker from being
+# recognized (UTF-8 BOM, zero-width spaces/joiners, and direction marks).
+INVISIBLE_PREFIX_CHARS = "\ufeff\u200b\u200c\u200d\u200e\u200f\u2060"
+COMMENT_PREFIXES = ("#", "!", ";", "//")
+
 
 class RuleCollectionError(RuntimeError):
     """Raised when a source cannot be safely converted into a rule set."""
+
+
+def clean_source_line(raw_line):
+    """Remove surrounding whitespace and invisible leading characters."""
+    return raw_line.lstrip(" \t\r\n" + INVISIBLE_PREFIX_CHARS).strip()
+
+
+def is_ignored_rule_line(raw_line):
+    """Return True for blank lines and common full-line comment styles."""
+    line = clean_source_line(raw_line)
+    return not line or line.startswith(COMMENT_PREFIXES)
 
 
 def prepare_dirs():
@@ -56,8 +73,8 @@ def read_clean_lines(path):
     lines = []
     with path.open("r", encoding="utf-8-sig") as file:
         for raw_line in file:
-            line = raw_line.strip()
-            if line and not line.startswith("#"):
+            line = clean_source_line(raw_line)
+            if not is_ignored_rule_line(line):
                 lines.append(line)
     return lines
 
@@ -83,14 +100,68 @@ def looks_like_html(text):
     return sample.startswith("<!doctype html") or sample.startswith("<html") or "<html" in sample[:300]
 
 
+def decode_response_text(response, url):
+    """Decode downloaded text without trusting Requests' ISO-8859-1 default."""
+    content = response.content
+    if not content:
+        raise RuleCollectionError("响应内容为空")
+
+    # BOM is authoritative for UTF-8/UTF-16 encoded text.
+    if content.startswith(codecs.BOM_UTF8):
+        return content.decode("utf-8-sig")
+    if content.startswith(codecs.BOM_UTF16_LE) or content.startswith(codecs.BOM_UTF16_BE):
+        return content.decode("utf-16")
+
+    # Most rule-list sources are UTF-8. Try it first even if Requests assigned
+    # ISO-8859-1 as a default for a text/plain response without a charset.
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        utf8_error = error
+        tried_encodings = ["utf-8"]
+
+    # If UTF-8 fails, honor an explicit charset in Content-Type, then use
+    # Requests' detector (charset_normalizer/chardet) as a fallback.
+    content_type = response.headers.get("Content-Type", "")
+    charset_match = re.search(
+        r"charset\s*=\s*[\"']?([^;\"'\s]+)", content_type, re.IGNORECASE
+    )
+    candidate_encodings = []
+    if charset_match:
+        candidate_encodings.append(charset_match.group(1))
+    try:
+        apparent_encoding = response.apparent_encoding
+    except Exception:
+        apparent_encoding = None
+    if apparent_encoding:
+        candidate_encodings.append(apparent_encoding)
+
+    for encoding in candidate_encodings:
+        normalized_encoding = encoding.strip().lower()
+        if not normalized_encoding or normalized_encoding in {item.lower() for item in tried_encodings}:
+            continue
+        tried_encodings.append(encoding)
+        try:
+            return content.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+
+    raise RuleCollectionError(
+        f"无法识别上游文本编码：{url}；已尝试 {', '.join(tried_encodings)}"
+    ) from utf8_error
+
+
 def download_text(url):
-    """Download text; a failed/HTML response is never treated as a rule file."""
+    """Download and decode text safely; reject empty and HTML responses."""
     try:
         print(f"正在下载：{url}")
-        response = requests.get(url, timeout=HTTP_TIMEOUT,
-                                headers={"User-Agent": "clash-rules-builder/0.1"})
+        response = requests.get(
+            url,
+            timeout=HTTP_TIMEOUT,
+            headers={"User-Agent": "clash-rules-builder/0.1"},
+        )
         response.raise_for_status()
-        text = response.text.lstrip("\ufeff")
+        text = decode_response_text(response, url).lstrip("\ufeff")
         if not text.strip():
             raise RuleCollectionError("响应内容为空")
         if looks_like_html(text):
@@ -176,11 +247,17 @@ def process_custom_rules():
 
 def parse_yaml_payload(text, source_label):
     """Return payload entries for YAML payload sources, otherwise None."""
-    first = next((line.strip() for line in text.splitlines()
-                  if line.strip() and not line.lstrip().startswith("#")), "")
-    if first == "payload:" or first.startswith("---"):
+    first = next(
+        (
+            clean_source_line(line)
+            for line in text.splitlines()
+            if not is_ignored_rule_line(line)
+        ),
+        "",
+    )
+    if first == "payload:" or re.match(r"^payload\s*:", first) or first.startswith("---"):
         try:
-            document = yaml.safe_load(text)
+            document = yaml.safe_load(text.lstrip("\ufeff"))
         except yaml.YAMLError as error:
             raise RuleCollectionError(f"YAML 解析失败：{source_label}: {error}") from error
         if not isinstance(document, dict) or not isinstance(document.get("payload"), list):
@@ -199,23 +276,25 @@ def extract_source_rules(text, source_label):
     else:
         raw_items = []
         for raw_line in text.splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
+            line = clean_source_line(raw_line)
+            if is_ignored_rule_line(line):
                 continue
             if line.startswith("- "):
-                line = line[2:].strip()
+                line = clean_source_line(line[2:])
             if len(line) >= 2 and line[0] == line[-1] and line[0] in {"'", '"'}:
                 try:
                     line = yaml.safe_load(line)
                 except yaml.YAMLError as error:
-                    raise RuleCollectionError(f"規則引號解析失敗：{source_label}: {line}") from error
+                    raise RuleCollectionError(
+                        f"規則引號解析失敗：{source_label}: {line}"
+                    ) from error
             raw_items.append(line)
     rules = []
     for index, item in enumerate(raw_items, start=1):
         if not isinstance(item, str):
             raise RuleCollectionError(f"規則項必須是字串：{source_label} 第 {index} 項")
-        value = item.strip()
-        if value and not value.startswith("#"):
+        value = clean_source_line(item)
+        if value and not is_ignored_rule_line(value):
             rules.append(value)
     if not rules:
         raise RuleCollectionError(f"來源未包含任何規則：{source_label}")
@@ -224,7 +303,7 @@ def extract_source_rules(text, source_label):
 
 def normalize_domain_rule(value, source_label):
     """Lowercase and normalize domain spelling without collapsing match semantics."""
-    rule = value.strip().lower()
+    rule = clean_source_line(value).lower()
     if any(c.isspace() for c in rule) or "," in rule:
         raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
     prefix, hostname = "", rule
@@ -310,14 +389,6 @@ def process_url_rules():
                 f"规则集 {name} 汇总：来源 {len(urls)} 个，合并前 {source_total} 条，"
                 f"去重后 {len(sorted_rules)} 条，合并重复 {source_total - len(sorted_rules)} 条"
             )
-
-
-def read_url_sources(config_file):
-    urls = [validate_http_url(line, config_file) for line in read_clean_lines(config_file)]
-    if not urls:
-        raise RuleCollectionError(f"URL 来源配置为空：{config_file.relative_to(ROOT_DIR)}")
-    return urls
-
 
 def is_ip(value):
     """判断字符串是否为 IPv4 或 IPv6。"""
@@ -456,8 +527,11 @@ def process_trackers():
         source_file = TRACKER_RAW_DIR / f"source-{index:03d}.txt"
         write_text(source_file, text)
         print(f"Tracker 原始来源已保存到：{source_file.relative_to(ROOT_DIR)}")
-        source_lines = [line.strip() for line in text.splitlines()
-                        if line.strip() and not line.strip().startswith("#")]
+        source_lines = [
+            clean_source_line(line)
+            for line in text.splitlines()
+            if not is_ignored_rule_line(line)
+        ]
         combined_lines.extend(source_lines)
         print(f"来源 {index}：{len(source_lines)} 条")
 
