@@ -16,11 +16,15 @@ import yaml
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / "data"
 ZDY_DIR = DATA_DIR / "zdy"
+ZDY_DOMAIN_DIR = ZDY_DIR / "domain"
+ZDY_IPCIDR_DIR = ZDY_DIR / "ipcidr"
 URL_DIR = DATA_DIR / "URL"
 URL_DOMAIN_DIR = URL_DIR / "domain"
 URL_IPCIDR_DIR = URL_DIR / "ipcidr"
 TRACKER_CONFIG_FILE = URL_DIR / "tracker.txt"
 GEO_DIR = DATA_DIR / "Geo"
+GEO_SITE_DIR = GEO_DIR / "geosite"
+GEO_IP_DIR = GEO_DIR / "geoip"
 
 BUILD_DIR = ROOT_DIR / "build"
 SOURCE_DIR = BUILD_DIR / "source"
@@ -32,6 +36,7 @@ TRACKER_RAW_DIR = SOURCE_DIR / "tracker"
 TRACKER_DOMAIN_PRODUCT = STAGING_PRODUCT_DIR / "trackers_domain.txt"
 TRACKER_IP_PRODUCT = STAGING_PRODUCT_DIR / "trackers_ip.txt"
 META_RULES_GEOSITE_BASE_URL = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite"
+META_RULES_GEOIP_BASE_URL = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip"
 HTTP_TIMEOUT = (15, 60)
 MANIFEST = []
 
@@ -60,8 +65,8 @@ def prepare_dirs():
     """Reset temporary build data while leaving the previous product untouched."""
     if BUILD_DIR.exists():
         shutil.rmtree(BUILD_DIR)
-    for directory in (STAGING_PRODUCT_DIR, SOURCE_DIR, ZDY_DIR,
-                      URL_DOMAIN_DIR, URL_IPCIDR_DIR, GEO_DIR):
+    for directory in (STAGING_PRODUCT_DIR, SOURCE_DIR, ZDY_DOMAIN_DIR, ZDY_IPCIDR_DIR,
+                      URL_DOMAIN_DIR, URL_IPCIDR_DIR, GEO_SITE_DIR, GEO_IP_DIR):
         directory.mkdir(parents=True, exist_ok=True)
     MANIFEST.clear()
 
@@ -228,22 +233,47 @@ def normalize_custom_rule_line(line):
 
 
 def process_custom_rules():
-    """Process every data/zdy/*.txt file; these are domain/text rule sets."""
+    """Process custom domain and IP/CIDR rule files from their own folders."""
     print("\n========== 处理自定义规则（zdy） ==========")
-    source_files = sorted(p for p in ZDY_DIR.glob("*.txt") if p.is_file())
-    if not source_files:
-        raise RuleCollectionError("data/zdy/ 中没有找到自定义 TXT 文件")
-    for source_file in source_files:
-        name = source_file.stem
-        print(f"\n正在处理自定义规则：{name}")
-        normalized_rules = {v for line in read_clean_lines(source_file)
-                            if (v := normalize_custom_rule_line(line))}
-        if not normalized_rules:
-            raise RuleCollectionError(f"自定义规则为空：{source_file.relative_to(ROOT_DIR)}")
-        product_file = STAGING_PRODUCT_DIR / source_file.name
-        save_plain_txt(product_file, sorted(normalized_rules))
-        add_manifest(name, "domain", "text", product_file)
+    processed = 0
 
+    for config_dir, behavior in (
+        (ZDY_DOMAIN_DIR, "domain"),
+        (ZDY_IPCIDR_DIR, "ipcidr"),
+    ):
+        source_files = sorted(p for p in config_dir.glob("*.txt") if p.is_file())
+        if not source_files:
+            print(f"data/zdy/{config_dir.name}/ 中没有配置 {behavior} 规则，跳过。")
+            continue
+
+        for source_file in source_files:
+            name = source_file.stem
+            print(f"\n正在处理自定义规则：{name} ({behavior})")
+            normalized_rules = set()
+            for line in read_clean_lines(source_file):
+                value = normalize_custom_rule_line(line)
+                if not value:
+                    continue
+                if behavior == "ipcidr":
+                    value = normalize_ipcidr_rule(value, source_file.name)
+                # Keep the established custom-domain content semantics intact.
+                normalized_rules.add(value)
+
+            if not normalized_rules:
+                raise RuleCollectionError(
+                    f"自定义规则为空：{source_file.relative_to(ROOT_DIR)}"
+                )
+
+            product_file = STAGING_PRODUCT_DIR / source_file.name
+            save_plain_txt(product_file, sorted(normalized_rules))
+            add_manifest(name, behavior, "text", product_file)
+            processed += 1
+
+    if processed == 0:
+        raise RuleCollectionError(
+            "data/zdy/domain/ 和 data/zdy/ipcidr/ 中均没有找到自定义 TXT 文件"
+        )
+    return processed
 
 def parse_yaml_payload(text, source_label):
     """Return payload entries for YAML payload sources, otherwise None."""
@@ -583,52 +613,157 @@ def normalize_geosite_line(line):
     return f"+.{value}"
 
 
-def process_geo():
-    """Process every Geo/*_geosite.txt category list into its own product file."""
-    print("\n========== 处理 Geo 规则 ==========")
-    category_files = sorted(p for p in GEO_DIR.glob("*.txt") if p.is_file())
-    if not category_files:
-        raise RuleCollectionError("data/Geo/ 中没有找到 Geo 类目配置 TXT")
+def _geo_output_name(config_file, legacy_suffix=None):
+    """Return the product/MRS name for a Geo category configuration file.
 
+    GeoSite keeps backward compatibility with the former
+    ``<name>_geosite.txt`` naming convention. GeoIP names are used verbatim,
+    e.g. ``geoip_cn.txt`` produces ``geoip_cn.mrs``.
+    """
+    output_name = config_file.stem
+    if legacy_suffix and output_name.endswith(legacy_suffix):
+        output_name = output_name[:-len(legacy_suffix)]
+    if not output_name or output_name in {".", ".."}:
+        raise RuleCollectionError(
+            f"Geo 配置文件名无法生成规则集名称：{config_file.name}"
+        )
+    return output_name
+
+
+def _validate_geo_category(category, config_file, kind):
+    if not re.fullmatch(r"[A-Za-z0-9_.!-]+", category):
+        raise RuleCollectionError(
+            f"无效的 {kind} 类目名称：{config_file.name}: {category}"
+        )
+
+
+def process_geosite_rules():
+    """Download GeoSite category lists and emit domain behavior rule sets."""
+    print("\n========== 处理 GeoSite 规则 ==========")
+    category_files = sorted(p for p in GEO_SITE_DIR.glob("*.txt") if p.is_file())
+    if not category_files:
+        print("未配置 GeoSite 规则集，跳过。")
+        return 0
+
+    processed = 0
     for category_file in category_files:
-        output_name = category_file.stem
-        if output_name.endswith("_geosite"):
-            output_name = output_name[:-len("_geosite")]
-        if not output_name:
-            raise RuleCollectionError(f"Geo 配置文件名无法生成规则集名称：{category_file.name}")
+        # Keep old cnlite_geosite.txt input working; product stays cnlite.txt.
+        output_name = _geo_output_name(category_file, "_geosite")
         categories = read_clean_lines(category_file)
         if not categories:
-            raise RuleCollectionError(f"Geo 类目配置为空：{category_file.name}")
+            raise RuleCollectionError(
+                f"GeoSite 类目配置为空：{category_file.relative_to(ROOT_DIR)}"
+            )
 
-        print(f"\n正在处理 Geo 规则集：{output_name}")
+        print(f"\n正在处理 GeoSite 规则集：{output_name}")
         merged_rules = set()
         for category in categories:
-            if not re.fullmatch(r"[A-Za-z0-9_.!-]+", category):
-                raise RuleCollectionError(
-                    f"无效的 GeoSite 类目名称：{category_file.name}: {category}"
-                )
+            _validate_geo_category(category, category_file, "GeoSite")
             url = f"{META_RULES_GEOSITE_BASE_URL}/{category}.list"
-            source_file = SOURCE_DIR / "Geo" / output_name / f"{category}.list"
+            source_file = (
+                SOURCE_DIR / "Geo" / "geosite" / output_name / f"{category}.list"
+            )
             if not download_file(url, source_file):
                 raise RuleCollectionError(f"GeoSite 类目下载失败：{category}")
+
             extracted = 0
             for line in read_clean_lines(source_file):
                 normalized = normalize_geosite_line(line)
                 if normalized:
                     merged_rules.add(normalized)
                     extracted += 1
-            print(f"类目 {category}：提取 {extracted} 条，累计唯一规则 {len(merged_rules)} 条")
+            print(
+                f"类目 {category}：提取 {extracted} 条，"
+                f"累计唯一规则 {len(merged_rules)} 条"
+            )
 
         if not merged_rules:
-            raise RuleCollectionError(f"Geo 规则集为空：{output_name}")
+            raise RuleCollectionError(f"GeoSite 规则集为空：{output_name}")
+
         product_file = STAGING_PRODUCT_DIR / f"{output_name}.txt"
         save_plain_txt(product_file, sorted(merged_rules))
         add_manifest(output_name, "domain", "text", product_file)
+        processed += 1
 
+    return processed
+
+
+def process_geoip_rules():
+    """Download GeoIP category lists and emit IPv4/IPv6 ipcidr rule sets.
+
+    Each file in data/Geo/geoip/ contains one MetaCubeX geoip category per
+    line. For example, data/Geo/geoip/geoip_cn.txt containing ``cn`` creates
+    product/geoip_cn.txt and registers behavior=ipcidr.
+    """
+    print("\n========== 处理 GeoIP 规则 ==========")
+    category_files = sorted(p for p in GEO_IP_DIR.glob("*.txt") if p.is_file())
+    if not category_files:
+        print("未配置 GeoIP 规则集，跳过。")
+        return 0
+
+    processed = 0
+    for category_file in category_files:
+        # GeoIP config filename is the final rule-set name (no suffix rewrite).
+        output_name = _geo_output_name(category_file)
+        categories = read_clean_lines(category_file)
+        if not categories:
+            raise RuleCollectionError(
+                f"GeoIP 类目配置为空：{category_file.relative_to(ROOT_DIR)}"
+            )
+
+        print(f"\n正在处理 GeoIP 规则集：{output_name}")
+        merged_rules = set()
+        for category in categories:
+            _validate_geo_category(category, category_file, "GeoIP")
+            url = f"{META_RULES_GEOIP_BASE_URL}/{category}.list"
+            source_file = (
+                SOURCE_DIR / "Geo" / "geoip" / output_name / f"{category}.list"
+            )
+            if not download_file(url, source_file):
+                raise RuleCollectionError(f"GeoIP 类目下载失败：{category}")
+
+            extracted = 0
+            for line in read_clean_lines(source_file):
+                normalized = normalize_ipcidr_rule(
+                    line,
+                    f"GeoIP {category_file.name} -> {category}",
+                )
+                merged_rules.add(normalized)
+                extracted += 1
+            print(
+                f"类目 {category}：提取 {extracted} 条，"
+                f"累计唯一 CIDR {len(merged_rules)} 条"
+            )
+
+        if not merged_rules:
+            raise RuleCollectionError(f"GeoIP 规则集为空：{output_name}")
+
+        product_file = STAGING_PRODUCT_DIR / f"{output_name}.txt"
+        save_plain_txt(product_file, sorted(merged_rules))
+        add_manifest(output_name, "ipcidr", "text", product_file)
+        processed += 1
+
+    return processed
+
+
+def process_geo():
+    """Process GeoSite and GeoIP independently, then share the MRS pipeline."""
+    print("\n========== 处理 Geo 规则 ==========")
+    geosite_count = process_geosite_rules()
+    geoip_count = process_geoip_rules()
+    if geosite_count + geoip_count == 0:
+        raise RuleCollectionError(
+            "data/Geo/geosite/ 和 data/Geo/geoip/ 中均没有找到 Geo 配置 TXT"
+        )
+    print(
+        f"Geo 处理完成：GeoSite {geosite_count} 个规则集，"
+        f"GeoIP {geoip_count} 个规则集"
+    )
+    return geosite_count + geoip_count
 
 def process_cnlite():
-    """Compatibility alias for the previous cnlite processing entry point."""
-    return process_geo()
+    """Compatibility alias for the previous cnlite/GeoSite processing entry point."""
+    return process_geosite_rules()
 
 
 def publish_staged_product():
