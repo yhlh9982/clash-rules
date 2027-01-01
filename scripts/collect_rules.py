@@ -239,15 +239,14 @@ def normalize_domain_rule(value, source_label):
         hostname = hostname.encode("idna").decode("ascii")
     except UnicodeError as error:
         raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}") from error
-labels = hostname.split(".")
-
-# 允许单标签域名，例如 +.alibaba
-# 不强制要求符合公网 FQDN 格式
-if any(
-    not label or not re.fullmatch(r"[a-z0-9_-]+", label)
-    or label.startswith("-") or label.endswith("-") for label in labels
-):
-    raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
+    labels = hostname.split(".")
+    # Mihomo domain payloads may contain single-label hostnames, e.g. +.alibaba.
+    # Do not enforce a public-DNS/FQDN requirement here; validate each label instead.
+    if any(
+        not label or not re.fullmatch(r"[a-z0-9_-]+", label)
+        or label.startswith("-") or label.endswith("-") for label in labels
+    ):
+        raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
     try:
         ipaddress.ip_address(hostname)
     except ValueError:
