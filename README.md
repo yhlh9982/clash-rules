@@ -1,53 +1,9 @@
-# 简介
-
-本项目生成适用于 [**Clash Premium 内核**](https://github.com/Dreamacro/clash/releases/tag/premium)的规则集（RULE-SET），同时适用于所有使用 Clash Premium 内核的 Clash 图形用户界面（GUI）客户端。使用 GitHub Actions 北京时间每天早上 6:30 自动构建，保证规则最新。
-
-## 说明
-
-本项目规则集（RULE-SET）的数据主要来源于项目 https://github.com/adysec/tracker BitTorrent Tracker 聚合项目
-
-## 规则文件地址及使用方式
-
-### 在线查看内容
-https://github.com/yhlh9982/clash-rules/tree/master/product
- 
-trackers_domain.txt - tracker 域名地址
-https://github.com/yhlh9982/clash-rules/blob/master/product/trackers_domain.txt
-
-trackers_ip.txt - tracker IP地址
-https://github.com/yhlh9982/clash-rules/blob/master/product/trackers_ip.txt
-
-### 使用方式
-
-要想使用本项目的规则集，只需要在 Clash 配置文件中添加如下 `rule-providers` 和 `rules`。
-
-#### Rule Providers 配置方式
-
-```yaml
-rule-providers:
-  trackers-domain:
-    type: http
-    behavior: domain
-    format: mrs
-    url: "https://github.com/yhlh9982/clash-rules/releases/download/tracker-rules/trackers_domain.mrs"
-    path: ./ruleset/trackers_domain.mrs
-    interval: 86400
-
-  trackers-ip:
-    type: http
-    behavior: ipcidr
-    format: mrs
-    url: "https://github.com/yhlh9982/clash-rules/releases/download/tracker-rules/trackers_ip.mrs"
-    path: ./ruleset/trackers_ip.mrs
-    interval: 86400
-
-```
-
-rules:
-  - RULE-SET,trackers-ip,直连,no-resolve
-  - RULE-SET,trackers-domain,直连
-```
-
-## 致谢
-- [Loyalsoldier](https://github.com/Loyalsoldier/clash-rules)
-- [adysec](https://github.com/adysec/tracker)
+Clash Rules V0.1.3 修改说明
+本补丁统一实现按规则类型划分数据目录：
+`data/zdy/domain/`：自定义域名规则。
+`data/zdy/ipcidr/`：自定义 IPv4 / IPv6 地址和 CIDR。
+`data/Geo/geosite/`：MetaCubeX GeoSite 类目，生成 `behavior: domain`。
+`data/Geo/geoip/`：MetaCubeX GeoIP 类目，生成 `behavior: ipcidr`。
+通用 URL、Tracker 专用解析，以及 V0.1.2 的编码和注释解析处理保持不变。
+GeoSite 与 GeoIP 在数据下载和整理阶段独立，最终继续共用 `product/`、manifest、`scripts/build_mrs.py`、`dist/` 和 Release 发布流程。
+详细迁移说明见 `MIGRATION.md`；具体数据文件格式见 `data/zdy/README.md` 和 `data/Geo/README.md`。
