@@ -1,0 +1,2 @@
+# 一个规则集允许配置多个上游；每行一个 URL。
+https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt
