@@ -128,6 +128,7 @@
 +.aadcloud.com
 +.aaid.umeng.com
 +.abchina.com
++.abchina.com.cn
 +.abhouses.com
 +.account-cn.alibabacloud.com
 +.acctdns.com
@@ -250,6 +251,7 @@
 +.ai-guardrail.com
 +.ai-guardrail.com.cn
 +.ai-kaleidoscope.com
++.aibank.com
 +.aiganggu.com
 +.aigc-cloud.com
 +.aihst8.com
@@ -810,6 +812,7 @@
 +.cainiao.com
 +.cainiao.com.cn
 +.cainiaoyizhan.com
++.caiwennews.com
 +.caixin.com
 +.caiyu.com
 +.cankaoxiaoxi.com
@@ -819,8 +822,13 @@
 +.capcutcdn-us.com
 +.capcutstatic.com
 +.cb.baidu.com
++.cb.com.cn
 +.cbinews.com
++.cbjai.com.cn
 +.cbjs.baidu.com
++.cbndata.com
++.cbnet.com.cn
++.cbnweek.com
 +.ccb-life.com.cn
 +.ccb.cn
 +.ccb.com
@@ -1052,6 +1060,7 @@
 +.citibank.com.cn
 +.citic
 +.citic-prudential.com.cn
++.citicaibank.cn
 +.citicbank.com
 +.citiccapital.com
 +.citiciam.com
@@ -1182,10 +1191,13 @@
 +.cnb.space
 +.cncqcloud.com
 +.cneo.com.cn
++.cnfin.com
 +.cnfol.com
 +.cnfolimg.com
 +.cnfood.cn
 +.cnhubei.com
++.cnii.com.cn
++.cnledw.com
 +.cnlogs.umeng.com
 +.cnlogs.umengcloud.com
 +.cnmo.com
@@ -1251,6 +1263,7 @@
 +.crash.163.com
 +.crash2.zhihu.com
 +.crashlytics.163.com
++.crbank.com.cn
 +.cri.cn
 +.crosswalk-project.com
 +.crosswalk-project.net
@@ -1410,12 +1423,14 @@
 +.douyinstatic.com
 +.douyinvod.com
 +.draftstatic.com
++.dramx.com
 +.dratio.com
 +.dreamcast.hk
 +.drivers.amd.com
 +.drmcmm.baidu.com
 +.druid.vip
 +.dt.dbankcloud.ru
++.dtcj.com
 +.dualstack-logs.amap.com
 +.duanqu.com
 +.duapp.com
@@ -1793,9 +1808,11 @@
 +.hq-tracking.qq.com
 +.hr-welink.com
 +.hs.wosms.cn
++.hsbank.com.cn
 +.hsbc.com.cn
 +.hsbcinsurance.com.cn
 +.hsbcqh.com.cn
++.hstong.com
 +.hsw.cn
 +.hsz71.cn
 +.htrace.wetvinfo.com
@@ -2328,6 +2345,7 @@
 +.jfdaily.com
 +.jfdaily.com.cn
 +.jhgtgb.com
++.jhnews.com.cn
 +.jhscm.com
 +.jianying.com
 +.jianyuweb.com
@@ -2350,6 +2368,7 @@
 +.jingpt.com
 +.jingxi.com
 +.jingxiaoling.com
++.jinhua.com.cn
 +.jinritemai.com
 +.jiqizhixin.com
 +.jiyoujia.com
@@ -2372,6 +2391,7 @@
 +.jrjimg.cn
 +.jrzk.net.cn
 +.jsbc.com
++.jsbchina.cn
 +.jstti.com
 +.jstv.com
 +.jtamac.com
@@ -2522,6 +2542,7 @@
 +.livehwc3.cn
 +.livesaascdn.com
 +.livesaasvolccdn.com
++.lmtw.com
 +.local-ip.online
 +.lofter.com
 +.log-global.aliyuncs.com
@@ -2601,6 +2622,7 @@
 +.mei.com
 +.meipian.cn
 +.meipian.me
++.mengya.com
 +.metalrevolution.com
 +.mgslb.com
 +.mi-dun.com
@@ -2625,6 +2647,7 @@
 +.mioffice.cn
 +.miot-spec.org
 +.mipay.com
++.mipay.net
 +.mipcache.bdstatic.com
 +.mipcdn.com
 +.misc.in.duokanbox.com
@@ -2634,6 +2657,7 @@
 +.miui.com
 +.miwifi.com
 +.mixer.sina.cn
++.mixiaojin.com
 +.mle5p.cn
 +.mmbizurl.cn
 +.mmstat.com
@@ -2719,6 +2743,7 @@
 +.nagcloudcs.com
 +.namiso.com
 +.nanyuenews.com
++.nbcb.com.cn
 +.nbd.com.cn
 +.nbsdk-baichuan.alicdn.com
 +.nbsdk-baichuan.taobao.com
@@ -2747,7 +2772,10 @@
 +.nextvid.net
 +.nextworkshop.net
 +.neyetwatcher.com
++.nfncb.cn
++.nfnews.com
 +.nfpeople.com
++.nfzmy.com
 +.nic.xin
 +.nicaifu.com
 +.nikke-en.com
@@ -3072,6 +3100,7 @@
 +.qlchat.com
 +.qlivecdn.com
 +.qlogo.cn
++.qmail.com
 +.qpb.sohu.com
 +.qpb1.sohu.com
 +.qpic.cn
@@ -3117,6 +3146,7 @@
 +.resolve.umeng.com
 +.retcode.taobao.com
 +.rexpos.cn
++.rmlt.com.cn
 +.rmonitor.qq.com
 +.rmwxgame.com
 +.rnote.com
@@ -3134,6 +3164,7 @@
 +.rtlog5-applog-hl.fqnovel.com
 +.rtlog5-applog.fqnovel.com
 +.rtx.com.cn
++.rtxapp.com
 +.ru-moscow-1.myhuaweicloud.com
 +.ru-northwest-2.myhuaweicloud.com
 +.ru-northwest-201.myhuaweicloud.com
@@ -3319,12 +3350,14 @@
 +.stockstar.com
 +.storageclassmemory.io
 +.storageclassmemory.org
++.sumg.com.cn
 +.suningbank.com
 +.supercachenet.com
 +.supercachenode.com
 +.supercellcommunity.cn
 +.supercellsupport.cn
 +.supet.com
++.suzhoubank.com
 +.sxtvs.com
 +.syxlgame.com
 +.szacq.cn
@@ -3487,11 +3520,14 @@
 +.tencentid.com
 +.tencentidentity.com
 +.tencentmaas.com
++.tencentmeeting.cn
++.tencentmeeting.com
 +.tencentmiying.com
 +.tencentmusic.com
 +.tencentproxy.com
 +.tencentrio.com
 +.tencentstart.com
++.tencentsuite.com
 +.tencenttid.com
 +.tencentwemeet.club
 +.tencentwepark.com
@@ -3641,6 +3677,7 @@
 +.trae.com.cn
 +.trae.guru
 +.traveldaily.cn
++.trendforce.cn
 +.trustedanalytics.com
 +.trustedanalytics.net
 +.tsparkling.com
@@ -3956,6 +3993,7 @@
 +.weixinbridge.com
 +.weixinsxy.com
 +.weiyang.cn
++.weiyangx.com
 +.weiyun.com
 +.werepository.com.cn
 +.wesure.cn
@@ -3968,6 +4006,7 @@
 +.wfdata.club
 +.wggames.cn
 +.whalecloud.com
++.whb.cn
 +.whccb.com
 +.win7china.com
 +.win8china.com
@@ -4003,6 +4042,7 @@
 +.wxlivecdn.com
 +.wxmpurl.cn
 +.wxsbank.com
++.wxworklive.com
 +.wztsy.cn
 +.wztsy.com
 +.x9exk.cn
@@ -4034,6 +4074,7 @@
 +.xiaomi.cn
 +.xiaomi.com
 +.xiaomi.net
++.xiaomiauto.com
 +.xiaomicp.com
 +.xiaomidns.cn
 +.xiaomidns.com
@@ -4111,6 +4152,7 @@
 +.ydshengxue.com
 +.ydstatic.com
 +.yeah.net
++.yemacaijing.com
 +.yesky.com
 +.yeyou.com
 +.yeyoucdn.com
