@@ -1,0 +1,6 @@
+# bt网站
++.openbt.cc
+sukebei.nyaa.si
+
+# avfan查询
+avfan.mixh.jp
