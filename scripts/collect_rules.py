@@ -1,4 +1,8 @@
+#!/usr/bin/env python3
+"""Collect, normalize and merge Clash rule sources into human-readable product files."""
+
 import ipaddress
+import json
 import re
 import shutil
 import sys
@@ -6,802 +10,607 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+import yaml
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT_DIR / "data"
+ZDY_DIR = DATA_DIR / "zdy"
+URL_DIR = DATA_DIR / "URL"
+URL_DOMAIN_DIR = URL_DIR / "domain"
+URL_IPCIDR_DIR = URL_DIR / "ipcidr"
+TRACKER_CONFIG_FILE = URL_DIR / "tracker.txt"
+GEO_DIR = DATA_DIR / "Geo"
+
+BUILD_DIR = ROOT_DIR / "build"
+SOURCE_DIR = BUILD_DIR / "source"
+STAGING_PRODUCT_DIR = BUILD_DIR / "product"
+PRODUCT_DIR = ROOT_DIR / "product"
+MANIFEST_FILE = BUILD_DIR / "ruleset_manifest.json"
+
+TRACKER_RAW_DIR = SOURCE_DIR / "tracker"
+TRACKER_DOMAIN_PRODUCT = STAGING_PRODUCT_DIR / "trackers_domain.txt"
+TRACKER_IP_PRODUCT = STAGING_PRODUCT_DIR / "trackers_ip.txt"
+META_RULES_GEOSITE_BASE_URL = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite"
+HTTP_TIMEOUT = (15, 60)
+MANIFEST = []
 
 
-DATA_DIR = Path("data")
-SOURCE_DIR = DATA_DIR / "source"
-PRODUCT_DIR = Path("product")
-
-
-# 自定义规则源文件。
-# product 中统一输出可读的 TXT 文件。
-CUSTOM_RULES = [
-    {
-        "name": "Jcdn",
-        "source_file": DATA_DIR / "Jcdn.txt",
-        "product_file": PRODUCT_DIR / "Jcdn.txt",
-    },
-    {
-        "name": "Jweb",
-        "source_file": DATA_DIR / "Jweb.txt",
-        "product_file": PRODUCT_DIR / "Jweb.txt",
-    },
-    {
-        "name": "Seq",
-        "source_file": DATA_DIR / "Seq.txt",
-        "product_file": PRODUCT_DIR / "Seq.txt",
-    },
-]
-
-
-# Tracker 规则。
-TRACKER_URL = "https://raw.githubusercontent.com/adysec/tracker/main/trackers_all.txt"
-TRACKER_RAW_FILE = SOURCE_DIR / "trackers_all.txt"
-TRACKER_DOMAIN_PRODUCT = PRODUCT_DIR / "trackers_domain.txt"
-TRACKER_IP_PRODUCT = PRODUCT_DIR / "trackers_ip.txt"
-
-
-# Loyalsoldier 上游文件虽然使用 .txt 后缀，
-# 但文件内容是带 payload: 的 YAML rule-set。
-#
-# product 中继续保留 .txt 后缀，方便查看。
-LOYALSOLDIER_RULES = [
-    {
-        "name": "proxy",
-        "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt",
-        "source_file": SOURCE_DIR / "proxy.txt",
-        "product_file": PRODUCT_DIR / "proxy.txt",
-    },
-    {
-        "name": "direct",
-        "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt",
-        "source_file": SOURCE_DIR / "direct.txt",
-        "product_file": PRODUCT_DIR / "direct.txt",
-    },
-    {
-        "name": "reject",
-        "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt",
-        "source_file": SOURCE_DIR / "reject.txt",
-        "product_file": PRODUCT_DIR / "reject.txt",
-    },
-    {
-        "name": "cncidr",
-        "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt",
-        "source_file": SOURCE_DIR / "cncidr.txt",
-        "product_file": PRODUCT_DIR / "cncidr.txt",
-    },
-]
-
-
-# cnlite 聚合规则。
-CNLITE_CATEGORY_FILE = DATA_DIR / "cnlite_geosite.txt"
-CNLITE_PRODUCT_FILE = PRODUCT_DIR / "cnlite.txt"
-CNLITE_SOURCE_DIR = SOURCE_DIR / "meta_geosite"
-
-META_RULES_GEOSITE_BASE_URL = (
-    "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite"
-)
+class RuleCollectionError(RuntimeError):
+    """Raised when a source cannot be safely converted into a rule set."""
 
 
 def prepare_dirs():
-    """
-    创建需要使用的目录，并删除旧版遗留的 product YAML 文件。
-    """
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SOURCE_DIR.mkdir(parents=True, exist_ok=True)
-    PRODUCT_DIR.mkdir(parents=True, exist_ok=True)
-    CNLITE_SOURCE_DIR.mkdir(parents=True, exist_ok=True)
-
-    legacy_yaml_files = [
-        PRODUCT_DIR / "Jcdn.yaml",
-        PRODUCT_DIR / "Jweb.yaml",
-        PRODUCT_DIR / "cnlite.yaml",
-        PRODUCT_DIR / "trackers_domain.yaml",
-        PRODUCT_DIR / "trackers_ip.yaml",
-        PRODUCT_DIR / "proxy.yaml",
-        PRODUCT_DIR / "direct.yaml",
-        PRODUCT_DIR / "reject.yaml",
-        PRODUCT_DIR / "cncidr.yaml",
-    ]
-
-    for path in legacy_yaml_files:
-        if path.exists():
-            path.unlink()
-            print(f"已删除旧版 YAML 产物：{path}")
-
-
-def download_text(url):
-    """
-    下载文本内容。
-    """
-    try:
-        print(f"正在下载：{url}")
-
-        response = requests.get(
-            url,
-            timeout=60,
-        )
-        response.raise_for_status()
-
-        return response.text
-
-    except Exception as error:
-        print(f"下载失败：{url}")
-        print(f"错误信息：{error}")
-        return None
-
-
-def download_file(url, output_path):
-    """
-    下载文本文件并保存到指定路径。
-    """
-    text = download_text(url)
-
-    if text is None:
-        return False
-
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    output_path.write_text(
-        text,
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    print(f"已保存到：{output_path}")
-    return True
+    """Reset temporary build data while leaving the previous product untouched."""
+    if BUILD_DIR.exists():
+        shutil.rmtree(BUILD_DIR)
+    for directory in (STAGING_PRODUCT_DIR, SOURCE_DIR, ZDY_DIR,
+                      URL_DOMAIN_DIR, URL_IPCIDR_DIR, GEO_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+    MANIFEST.clear()
 
 
 def read_clean_lines(path):
-    """
-    读取非空、非注释行。
-    """
+    """Read non-empty, non-comment lines from a UTF-8 text file."""
     if not path.exists():
-        print(f"文件不存在：{path}")
-        return []
-
+        raise RuleCollectionError(f"配置文件不存在：{path.relative_to(ROOT_DIR)}")
     lines = []
-
-    with path.open(
-        "r",
-        encoding="utf-8-sig",
-    ) as file:
+    with path.open("r", encoding="utf-8-sig") as file:
         for raw_line in file:
             line = raw_line.strip()
-
-            if not line:
-                continue
-
-            if line.startswith("#"):
-                continue
-
-            lines.append(line)
-
+            if line and not line.startswith("#"):
+                lines.append(line)
     return lines
 
 
+def validate_http_url(url, config_file):
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise RuleCollectionError(
+            f"URL 配置无效：{config_file.relative_to(ROOT_DIR)} -> {url}"
+        )
+    return url
+
+
+def read_url_sources(config_file):
+    urls = [validate_http_url(line, config_file) for line in read_clean_lines(config_file)]
+    if not urls:
+        raise RuleCollectionError(f"URL 来源配置为空：{config_file.relative_to(ROOT_DIR)}")
+    return urls
+
+
+def looks_like_html(text):
+    sample = text.lstrip().lower()[:1000]
+    return sample.startswith("<!doctype html") or sample.startswith("<html") or "<html" in sample[:300]
+
+
+def download_text(url):
+    """Download text; a failed/HTML response is never treated as a rule file."""
+    try:
+        print(f"正在下载：{url}")
+        response = requests.get(url, timeout=HTTP_TIMEOUT,
+                                headers={"User-Agent": "clash-rules-builder/0.1"})
+        response.raise_for_status()
+        text = response.text.lstrip("\ufeff")
+        if not text.strip():
+            raise RuleCollectionError("响应内容为空")
+        if looks_like_html(text):
+            raise RuleCollectionError("响应看起来是 HTML 页面，而不是规则文件")
+        return text
+    except Exception as error:
+        print(f"下载失败：{url}\n错误信息：{error}")
+        return None
+
+
+def write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def download_file(url, output_path):
+    text = download_text(url)
+    if text is None:
+        return False
+    write_text(output_path, text)
+    print(f"已保存到：{output_path.relative_to(ROOT_DIR)}")
+    return True
+
+
+def save_plain_txt(path, items):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as file:
+        for item in items:
+            file.write(f"{item}\n")
+    print(f"已生成：{path.relative_to(ROOT_DIR)}，共 {len(items)} 条")
+
+
+def save_payload_txt(path, items):
+    """Write a readable YAML payload while retaining the .txt product extension."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as file:
+        file.write("payload:\n")
+        for item in items:
+            # JSON strings are valid YAML scalars and safely quote special characters.
+            file.write(f"  - {json.dumps(item, ensure_ascii=False)}\n")
+    print(f"已生成：{path.relative_to(ROOT_DIR)}，共 {len(items)} 条")
+
+
+def add_manifest(name, behavior, fmt, product_file):
+    if any(item["name"] == name for item in MANIFEST):
+        raise RuleCollectionError(f"规则集名称重复：{name}")
+    MANIFEST.append({"name": name, "behavior": behavior, "format": fmt,
+                     "product_file": product_file.name})
+
+
 def normalize_custom_rule_line(line):
-    """
-    兼容普通 TXT 和 YAML 列表片段。
-
-    支持：
-        +.example.com
-        api.example.com
-        - +.example.com
-        - api.example.com
-
-    不修改 +.domain 和完整域名的原始语义。
-    """
+    """Keep existing custom-rule behavior, including YAML-list compatibility."""
     value = line.strip()
-
-    if not value:
+    if not value or value == "payload:" or value.startswith("#"):
         return None
-
-    if value == "payload:":
-        return None
-
-    if value.startswith("#"):
-        return None
-
     if value.startswith("- "):
         value = value[2:].strip()
-
     if len(value) >= 2:
         if value.startswith('"') and value.endswith('"'):
             value = value[1:-1]
         elif value.startswith("'") and value.endswith("'"):
             value = value[1:-1]
-
-    value = value.strip()
-
-    if not value:
-        return None
-
-    return value
-
-
-def save_plain_txt(path, items):
-    """
-    每行保存一条可读规则。
-    """
-    path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    with path.open(
-        "w",
-        encoding="utf-8",
-        newline="\n",
-    ) as file:
-        for item in items:
-            file.write(f"{item}\n")
-
-    print(f"已生成：{path}，共 {len(items)} 条")
+    return value.strip() or None
 
 
 def process_custom_rules():
-    """
-    处理 Jcdn 和 Jweb。
-    """
-    print("")
-    print("========== 处理自定义规则 ==========")
+    """Process every data/zdy/*.txt file; these are domain/text rule sets."""
+    print("\n========== 处理自定义规则（zdy） ==========")
+    source_files = sorted(p for p in ZDY_DIR.glob("*.txt") if p.is_file())
+    if not source_files:
+        raise RuleCollectionError("data/zdy/ 中没有找到自定义 TXT 文件")
+    for source_file in source_files:
+        name = source_file.stem
+        print(f"\n正在处理自定义规则：{name}")
+        normalized_rules = {v for line in read_clean_lines(source_file)
+                            if (v := normalize_custom_rule_line(line))}
+        if not normalized_rules:
+            raise RuleCollectionError(f"自定义规则为空：{source_file.relative_to(ROOT_DIR)}")
+        product_file = STAGING_PRODUCT_DIR / source_file.name
+        save_plain_txt(product_file, sorted(normalized_rules))
+        add_manifest(name, "domain", "text", product_file)
 
-    for rule in CUSTOM_RULES:
-        name = rule["name"]
-        source_file = rule["source_file"]
-        product_file = rule["product_file"]
 
-        print("")
-        print(f"正在处理自定义规则：{name}")
+def parse_yaml_payload(text, source_label):
+    """Return payload entries for YAML payload sources, otherwise None."""
+    first = next((line.strip() for line in text.splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")), "")
+    if first == "payload:" or first.startswith("---"):
+        try:
+            document = yaml.safe_load(text)
+        except yaml.YAMLError as error:
+            raise RuleCollectionError(f"YAML 解析失败：{source_label}: {error}") from error
+        if not isinstance(document, dict) or not isinstance(document.get("payload"), list):
+            raise RuleCollectionError(f"YAML 文件必须包含 payload 列表：{source_label}")
+        return document["payload"]
+    return None
 
-        if not source_file.exists():
-            print(f"自定义规则文件不存在：{source_file}")
-            sys.exit(1)
 
-        normalized_rules = set()
+def extract_source_rules(text, source_label):
+    """Parse either a plain line list or a payload YAML source."""
+    if looks_like_html(text):
+        raise RuleCollectionError(f"检测到 HTML 错误页面：{source_label}")
+    payload = parse_yaml_payload(text, source_label)
+    if payload is not None:
+        raw_items = payload
+    else:
+        raw_items = []
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("- "):
+                line = line[2:].strip()
+            if len(line) >= 2 and line[0] == line[-1] and line[0] in {"'", '"'}:
+                try:
+                    line = yaml.safe_load(line)
+                except yaml.YAMLError as error:
+                    raise RuleCollectionError(f"規則引號解析失敗：{source_label}: {line}") from error
+            raw_items.append(line)
+    rules = []
+    for index, item in enumerate(raw_items, start=1):
+        if not isinstance(item, str):
+            raise RuleCollectionError(f"規則項必須是字串：{source_label} 第 {index} 項")
+        value = item.strip()
+        if value and not value.startswith("#"):
+            rules.append(value)
+    if not rules:
+        raise RuleCollectionError(f"來源未包含任何規則：{source_label}")
+    return rules
 
-        for line in read_clean_lines(source_file):
-            normalized = normalize_custom_rule_line(line)
 
-            if normalized:
-                normalized_rules.add(normalized)
+def normalize_domain_rule(value, source_label):
+    """Lowercase and normalize domain spelling without collapsing match semantics."""
+    rule = value.strip().lower()
+    if any(c.isspace() for c in rule) or "," in rule:
+        raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
+    prefix, hostname = "", rule
+    if rule.startswith("+."):
+        prefix, hostname = "+.", rule[2:]
+    elif rule.startswith("*."):
+        prefix, hostname = "*.", rule[2:]
+    hostname = hostname.rstrip(".")
+    if not hostname or ":" in hostname or "/" in hostname:
+        raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
+    try:
+        hostname = hostname.encode("idna").decode("ascii")
+    except UnicodeError as error:
+        raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}") from error
+    labels = hostname.split(".")
+    if len(labels) < 2 or any(
+        not label or not re.fullmatch(r"[a-z0-9_-]+", label)
+        or label.startswith("-") or label.endswith("-") for label in labels
+    ):
+        raise RuleCollectionError(f"無效的 domain 規則：{source_label}: {value}")
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        raise RuleCollectionError(f"IP 地址不應放入 domain 规则集：{source_label}: {value}")
+    return prefix + hostname
 
-        sorted_rules = sorted(normalized_rules)
 
-        save_plain_txt(
-            product_file,
-            sorted_rules,
-        )
+def normalize_ipcidr_rule(value, source_label):
+    """Canonicalize an IP/CIDR without mixing it with domain rules."""
+    token = value.strip()
+    try:
+        try:
+            network = ipaddress.ip_network(token, strict=False)
+        except ValueError:
+            address = ipaddress.ip_address(token)
+            prefix = 32 if address.version == 4 else 128
+            network = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+    except ValueError as error:
+        raise RuleCollectionError(f"無效的 ipcidr 規則：{source_label}: {value}") from error
+    return network.with_prefixlen
+
+
+def process_url_rules():
+    """Aggregate every URL source under domain/ and ipcidr/."""
+    print("\n========== 处理通用 URL 规则 ==========")
+    for config_dir, behavior in ((URL_DOMAIN_DIR, "domain"), (URL_IPCIDR_DIR, "ipcidr")):
+        config_files = sorted(p for p in config_dir.glob("*.txt") if p.is_file())
+        for config_file in config_files:
+            name = config_file.stem
+            urls = read_url_sources(config_file)
+            aggregated = set()
+            source_total = 0
+            print(f"\n正在聚合 URL 规则集：{name} ({behavior})")
+            for index, url in enumerate(urls, start=1):
+                text = download_text(url)
+                if text is None:
+                    raise RuleCollectionError(
+                        f"URL 规则集 {name} 下载失败；严格模式下终止本次构建"
+                    )
+                source_file = SOURCE_DIR / "URL" / behavior / name / f"source-{index:03d}.txt"
+                write_text(source_file, text)
+                source_label = f"{config_file.name} -> {url}"
+                parsed = extract_source_rules(text, source_label)
+                if behavior == "domain":
+                    normalized = [normalize_domain_rule(v, source_label) for v in parsed]
+                else:
+                    normalized = [normalize_ipcidr_rule(v, source_label) for v in parsed]
+                aggregated.update(normalized)
+                source_total += len(parsed)
+                print(f"来源 {index}：{len(parsed)} 条，累计唯一规则 {len(aggregated)} 条")
+
+            if not aggregated:
+                raise RuleCollectionError(f"URL 规则集没有有效规则：{name}")
+            sorted_rules = sorted(aggregated)
+            product_file = STAGING_PRODUCT_DIR / f"{name}.txt"
+            save_payload_txt(product_file, sorted_rules)
+            add_manifest(name, behavior, "yaml", product_file)
+            print(
+                f"规则集 {name} 汇总：来源 {len(urls)} 个，合并前 {source_total} 条，"
+                f"去重后 {len(sorted_rules)} 条，合并重复 {source_total - len(sorted_rules)} 条"
+            )
+
+
+def read_url_sources(config_file):
+    urls = [validate_http_url(line, config_file) for line in read_clean_lines(config_file)]
+    if not urls:
+        raise RuleCollectionError(f"URL 来源配置为空：{config_file.relative_to(ROOT_DIR)}")
+    return urls
 
 
 def is_ip(value):
-    """
-    判断字符串是否为 IPv4 或 IPv6。
-    """
+    """判断字符串是否为 IPv4 或 IPv6。"""
     try:
-        ipaddress.ip_address(
-            value.strip("[]")
-        )
+        ipaddress.ip_address(value.strip("[]"))
         return True
-
     except ValueError:
         return False
 
 
 def normalize_domain(domain):
-    """
-    规范化从 Tracker URL 中取得的主机名。
-
-    Tracker 规则表示明确的 Tracker 主机，
-    因此不自动增加 +.。
-    """
+    """规范化从 Tracker URL 中取得的主机名；不自动增加 +.。"""
     value = domain.strip().lower().rstrip(".")
-
     if not value:
         return None
-
     if value.startswith("*."):
         value = value[2:]
-
     if value.startswith("."):
         value = value[1:]
-
-    if not value:
+    if not value or "." not in value or any(character.isspace() for character in value):
         return None
-
-    if "." not in value:
-        return None
-
-    if any(character.isspace() for character in value):
-        return None
-
     return value
 
 
 def ip_to_cidr(ip):
-    """
-    将单个 IP 转换为 CIDR。
-    """
+    """将单个 IP 转换为 CIDR。"""
     try:
-        ip_obj = ipaddress.ip_address(
-            ip.strip("[]")
-        )
-
+        ip_obj = ipaddress.ip_address(ip.strip("[]"))
         if ip_obj.version == 4:
             return f"{ip_obj.compressed}/32"
-
         return f"{ip_obj.compressed}/128"
-
     except ValueError:
         return None
 
 
 def parse_tracker_line(raw_line):
-    """
-    从一条 Tracker 地址中提取主机。
-
-    返回：
-        ("domain", "tracker.example.com")
-        ("ipcidr", "1.2.3.4/32")
-        (None, None)
-    """
+    """从一条 Tracker 地址中提取主机；逻辑与原版保持一致。"""
     line = raw_line.strip()
-
     if not line:
         return None, None
-
     try:
-        if not re.match(
-            r"^[a-zA-Z][a-zA-Z0-9+.-]*://",
-            line,
-        ):
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", line):
             line = "udp://" + line
-
         parsed = urlparse(line)
         host = parsed.hostname
-
         if not host:
             return None, None
-
         host = host.strip("[]").lower()
-
         if is_ip(host):
             cidr = ip_to_cidr(host)
-
             if cidr:
                 return "ipcidr", cidr
-
             return None, None
-
         domain = normalize_domain(host)
-
         if domain:
             return "domain", domain
-
         return None, None
-
     except Exception:
         return None, None
 
 
 def parse_trackers(lines):
-    """
-    解析 Tracker 地址并统计合并情况。
-
-    注意：
-    多个协议、端口或路径不同但主机相同的 Tracker，
-    在 domain/ipcidr 规则中只能形成一条主机规则。
-    """
+    """解析 Tracker 地址并统计合并情况，保留原版分类和计数口径。"""
     domains = set()
     ip_cidrs = set()
-
     parsed_domain_occurrences = 0
     parsed_ip_occurrences = 0
     failed_lines = []
 
     for raw_line in lines:
         rule_type, value = parse_tracker_line(raw_line)
-
         if rule_type == "domain":
             parsed_domain_occurrences += 1
             domains.add(value)
-
         elif rule_type == "ipcidr":
             parsed_ip_occurrences += 1
             ip_cidrs.add(value)
-
         else:
             failed_lines.append(raw_line)
 
     stats = {
         "source_lines": len(lines),
-        "parsed_lines": (
-            parsed_domain_occurrences
-            + parsed_ip_occurrences
-        ),
+        "parsed_lines": parsed_domain_occurrences + parsed_ip_occurrences,
         "failed_lines": len(failed_lines),
         "domain_occurrences": parsed_domain_occurrences,
         "ip_occurrences": parsed_ip_occurrences,
         "unique_domains": len(domains),
         "unique_ip_cidrs": len(ip_cidrs),
-        "merged_domain_duplicates": (
-            parsed_domain_occurrences
-            - len(domains)
-        ),
-        "merged_ip_duplicates": (
-            parsed_ip_occurrences
-            - len(ip_cidrs)
-        ),
-        "unique_rules": (
-            len(domains)
-            + len(ip_cidrs)
-        ),
+        "merged_domain_duplicates": parsed_domain_occurrences - len(domains),
+        "merged_ip_duplicates": parsed_ip_occurrences - len(ip_cidrs),
+        "unique_rules": len(domains) + len(ip_cidrs),
     }
-
-    return (
-        sorted(domains),
-        sorted(ip_cidrs),
-        failed_lines,
-        stats,
-    )
+    return sorted(domains), sorted(ip_cidrs), failed_lines, stats
 
 
 def print_tracker_stats(stats, failed_lines):
-    """
-    输出 Tracker 数量检查结果。
-    """
-    print("")
-    print("========== Tracker 数量核对 ==========")
-    print(
-        f"源文件有效行数："
-        f"{stats['source_lines']}"
-    )
-    print(
-        f"成功解析行数："
-        f"{stats['parsed_lines']}"
-    )
-    print(
-        f"解析失败行数："
-        f"{stats['failed_lines']}"
-    )
-    print(
-        f"域名出现次数："
-        f"{stats['domain_occurrences']}"
-    )
-    print(
-        f"IP 出现次数："
-        f"{stats['ip_occurrences']}"
-    )
-    print(
-        f"唯一域名规则数："
-        f"{stats['unique_domains']}"
-    )
-    print(
-        f"唯一 IP/CIDR 规则数："
-        f"{stats['unique_ip_cidrs']}"
-    )
-    print(
-        f"相同域名被合并数量："
-        f"{stats['merged_domain_duplicates']}"
-    )
-    print(
-        f"相同 IP 被合并数量："
-        f"{stats['merged_ip_duplicates']}"
-    )
-    print(
-        f"最终唯一规则总数："
-        f"{stats['unique_rules']}"
-    )
+    """输出 Tracker 数量检查结果，保留原有统计项。"""
+    print("\n========== Tracker 数量核对 ==========")
+    print(f"源文件有效行数：{stats['source_lines']}")
+    print(f"成功解析行数：{stats['parsed_lines']}")
+    print(f"解析失败行数：{stats['failed_lines']}")
+    print(f"域名出现次数：{stats['domain_occurrences']}")
+    print(f"IP 出现次数：{stats['ip_occurrences']}")
+    print(f"唯一域名规则数：{stats['unique_domains']}")
+    print(f"唯一 IP/CIDR 规则数：{stats['unique_ip_cidrs']}")
+    print(f"相同域名被合并数量：{stats['merged_domain_duplicates']}")
+    print(f"相同 IP 被合并数量：{stats['merged_ip_duplicates']}")
+    print(f"最终唯一规则总数：{stats['unique_rules']}")
 
-    expected_parsed = (
-        stats["source_lines"]
-        - stats["failed_lines"]
-    )
-
+    expected_parsed = stats["source_lines"] - stats["failed_lines"]
     if stats["parsed_lines"] != expected_parsed:
-        print(
-            "警告：成功解析统计与预期数量不一致。"
-        )
-
+        print("警告：成功解析统计与预期数量不一致。")
     if stats["unique_rules"] != stats["source_lines"]:
-        difference = (
-            stats["source_lines"]
-            - stats["unique_rules"]
-        )
-
-        print(
-            "说明：最终唯一规则数与源文件行数不同。"
-        )
-        print(
-            f"差值：{difference}"
-        )
+        difference = stats["source_lines"] - stats["unique_rules"]
+        print("说明：最终唯一规则数与源文件行数不同。")
+        print(f"差值：{difference}")
         print(
             "原因是相同主机使用不同协议、端口或路径时，"
             "domain/ipcidr 规则只能保留一个唯一主机。"
         )
-
     if failed_lines:
-        print("")
-        print("解析失败示例（最多显示 20 条）：")
-
+        print("\n解析失败示例（最多显示 20 条）：")
         for line in failed_lines[:20]:
             print(f"  - {line}")
 
 
 def process_trackers():
-    """
-    下载、解析并输出 Tracker 域名和 IP 规则。
-    """
-    print("")
-    print("========== 处理 Tracker 规则 ==========")
+    """Read multiple Tracker URLs but keep the original dedicated parser."""
+    print("\n========== 处理 Tracker 规则 ==========")
+    urls = read_url_sources(TRACKER_CONFIG_FILE)
+    combined_lines = []
+    for index, url in enumerate(urls, start=1):
+        text = download_text(url)
+        if text is None:
+            raise RuleCollectionError(f"Tracker 来源下载失败：{url}；严格模式下终止本次构建")
+        source_file = TRACKER_RAW_DIR / f"source-{index:03d}.txt"
+        write_text(source_file, text)
+        print(f"Tracker 原始来源已保存到：{source_file.relative_to(ROOT_DIR)}")
+        source_lines = [line.strip() for line in text.splitlines()
+                        if line.strip() and not line.strip().startswith("#")]
+        combined_lines.extend(source_lines)
+        print(f"来源 {index}：{len(source_lines)} 条")
 
-    text = download_text(TRACKER_URL)
+    combined_raw_file = TRACKER_RAW_DIR / "trackers_all.txt"
+    write_text(combined_raw_file, "\n".join(combined_lines) + "\n")
+    print(f"Tracker 合并原始文件：{combined_raw_file.relative_to(ROOT_DIR)}")
 
-    if text is None:
-        print("Tracker 下载失败，终止。")
-        sys.exit(1)
+    domains, ip_cidrs, failed_lines, stats = parse_trackers(combined_lines)
+    print_tracker_stats(stats, failed_lines)
+    if not domains and not ip_cidrs:
+        raise RuleCollectionError("Tracker 解析后没有任何有效规则")
 
-    TRACKER_RAW_FILE.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    TRACKER_RAW_FILE.write_text(
-        text,
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    print(
-        f"Tracker 原始文件已保存到："
-        f"{TRACKER_RAW_FILE}"
-    )
-
-    raw_lines = []
-
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-
-        if not line:
-            continue
-
-        if line.startswith("#"):
-            continue
-
-        raw_lines.append(line)
-
-    (
-        domains,
-        ip_cidrs,
-        failed_lines,
-        stats,
-    ) = parse_trackers(raw_lines)
-
-    print_tracker_stats(
-        stats,
-        failed_lines,
-    )
-
-    save_plain_txt(
-        TRACKER_DOMAIN_PRODUCT,
-        domains,
-    )
-
-    save_plain_txt(
-        TRACKER_IP_PRODUCT,
-        ip_cidrs,
-    )
-
+    save_plain_txt(TRACKER_DOMAIN_PRODUCT, domains)
+    save_plain_txt(TRACKER_IP_PRODUCT, ip_cidrs)
     written_total = len(domains) + len(ip_cidrs)
-
     if written_total != stats["unique_rules"]:
-        print("错误：写入规则数量与统计数量不一致。")
-        sys.exit(1)
+        raise RuleCollectionError("Tracker 写入规则数量与统计数量不一致")
 
-    print(
-        f"Tracker 最终输出规则总数："
-        f"{written_total}"
-    )
-
-
-def process_loyalsoldier_rules():
-    """
-    下载 Loyalsoldier 标准 payload rule-set。
-
-    文件在 product 中使用 .txt 后缀，
-    内容保持上游原样。
-    """
-    print("")
-    print("========== 处理 Loyalsoldier 规则 ==========")
-
-    for rule in LOYALSOLDIER_RULES:
-        name = rule["name"]
-        url = rule["url"]
-        source_file = rule["source_file"]
-        product_file = rule["product_file"]
-
-        print("")
-        print(f"正在处理规则：{name}")
-
-        if not download_file(
-            url,
-            source_file,
-        ):
-            print(f"规则下载失败，终止：{name}")
-            sys.exit(1)
-
-        product_file.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-        shutil.copyfile(
-            source_file,
-            product_file,
-        )
-
-        print(f"已输出到：{product_file}")
+    add_manifest("trackers_domain", "domain", "text", TRACKER_DOMAIN_PRODUCT)
+    add_manifest("trackers_ip", "ipcidr", "text", TRACKER_IP_PRODUCT)
+    print(f"Tracker 最终输出规则总数：{written_total}")
 
 
 def normalize_geosite_line(line):
-    """
-    转换 MetaCubeX geosite list。
-
-    full:example.com
-        -> example.com
-
-    domain:example.com
-        -> +.example.com
-
-    example.com
-        -> +.example.com
-    """
+    """Convert MetaCubeX geosite list entries into domain rules."""
     value = line.strip()
-
     if not value:
         return None
-
     if value.startswith("full:"):
         domain = value[5:].strip().lower()
-
-        if not domain:
+        if not domain or "." not in domain or any(c.isspace() for c in domain):
             return None
-
-        if "." not in domain:
-            return None
-
-        if any(
-            character.isspace()
-            for character in domain
-        ):
-            return None
-
         return domain
-
     if value.startswith("domain:"):
-        domain = (
-            value[7:]
-            .strip()
-            .lower()
-            .strip(".")
-        )
-
-        if not domain:
+        domain = value[7:].strip().lower().strip(".")
+        if not domain or "." not in domain or any(c.isspace() for c in domain):
             return None
-
-        if "." not in domain:
-            return None
-
-        if any(
-            character.isspace()
-            for character in domain
-        ):
-            return None
-
         return f"+.{domain}"
-
-    # regexp: 和 keyword: 不能直接放入 domain behavior。
+    # regexp: and keyword: cannot be represented by domain behavior; keep filtering them.
     if ":" in value:
         return None
-
     value = value.lower().strip()
-
-    if not value:
+    if not value or "." not in value or any(c.isspace() for c in value):
         return None
-
-    if "." not in value:
-        return None
-
-    if any(
-        character.isspace()
-        for character in value
-    ):
-        return None
-
     if value.startswith("+."):
         return value
-
     if value.startswith("."):
         return f"+{value}"
-
     return f"+.{value}"
 
 
+def process_geo():
+    """Process every Geo/*_geosite.txt category list into its own product file."""
+    print("\n========== 处理 Geo 规则 ==========")
+    category_files = sorted(p for p in GEO_DIR.glob("*.txt") if p.is_file())
+    if not category_files:
+        raise RuleCollectionError("data/Geo/ 中没有找到 Geo 类目配置 TXT")
+
+    for category_file in category_files:
+        output_name = category_file.stem
+        if output_name.endswith("_geosite"):
+            output_name = output_name[:-len("_geosite")]
+        if not output_name:
+            raise RuleCollectionError(f"Geo 配置文件名无法生成规则集名称：{category_file.name}")
+        categories = read_clean_lines(category_file)
+        if not categories:
+            raise RuleCollectionError(f"Geo 类目配置为空：{category_file.name}")
+
+        print(f"\n正在处理 Geo 规则集：{output_name}")
+        merged_rules = set()
+        for category in categories:
+            if not re.fullmatch(r"[A-Za-z0-9_.!-]+", category):
+                raise RuleCollectionError(
+                    f"无效的 GeoSite 类目名称：{category_file.name}: {category}"
+                )
+            url = f"{META_RULES_GEOSITE_BASE_URL}/{category}.list"
+            source_file = SOURCE_DIR / "Geo" / output_name / f"{category}.list"
+            if not download_file(url, source_file):
+                raise RuleCollectionError(f"GeoSite 类目下载失败：{category}")
+            extracted = 0
+            for line in read_clean_lines(source_file):
+                normalized = normalize_geosite_line(line)
+                if normalized:
+                    merged_rules.add(normalized)
+                    extracted += 1
+            print(f"类目 {category}：提取 {extracted} 条，累计唯一规则 {len(merged_rules)} 条")
+
+        if not merged_rules:
+            raise RuleCollectionError(f"Geo 规则集为空：{output_name}")
+        product_file = STAGING_PRODUCT_DIR / f"{output_name}.txt"
+        save_plain_txt(product_file, sorted(merged_rules))
+        add_manifest(output_name, "domain", "text", product_file)
+
+
 def process_cnlite():
-    """
-    聚合 cnlite 类目。
-    """
-    print("")
-    print("========== 处理 cnlite 聚合规则 ==========")
+    """Compatibility alias for the previous cnlite processing entry point."""
+    return process_geo()
 
-    if not CNLITE_CATEGORY_FILE.exists():
-        print(
-            f"缺少类目文件："
-            f"{CNLITE_CATEGORY_FILE}"
-        )
-        sys.exit(1)
 
-    categories = read_clean_lines(
-        CNLITE_CATEGORY_FILE
-    )
+def publish_staged_product():
+    """Swap product atomically after all collectors pass; preserve non-generated assets."""
+    if PRODUCT_DIR.exists():
+        for item in PRODUCT_DIR.iterdir():
+            # All .txt files are generated outputs. Old YAML rule files are obsolete too.
+            if item.is_file() and item.suffix.lower() in {".txt", ".yaml", ".yml"}:
+                continue
+            destination = STAGING_PRODUCT_DIR / item.name
+            if item.is_dir():
+                shutil.copytree(item, destination, dirs_exist_ok=True)
+            else:
+                shutil.copy2(item, destination)
 
-    if not categories:
-        print("cnlite_geosite.txt 为空，终止。")
-        sys.exit(1)
+    backup = BUILD_DIR / "product.previous"
+    if backup.exists():
+        shutil.rmtree(backup)
+    moved_old = False
+    try:
+        if PRODUCT_DIR.exists():
+            PRODUCT_DIR.rename(backup)
+            moved_old = True
+        STAGING_PRODUCT_DIR.rename(PRODUCT_DIR)
+    except Exception:
+        if moved_old and backup.exists() and not PRODUCT_DIR.exists():
+            backup.rename(PRODUCT_DIR)
+        raise
+    else:
+        if backup.exists():
+            shutil.rmtree(backup)
 
-    merged_rules = set()
 
-    for category in categories:
-        url = (
-            f"{META_RULES_GEOSITE_BASE_URL}/"
-            f"{category}.list"
-        )
-
-        source_file = (
-            CNLITE_SOURCE_DIR
-            / f"{category}.list"
-        )
-
-        print(f"下载 geosite 类目：{category}")
-
-        if not download_file(
-            url,
-            source_file,
-        ):
-            print(
-                f"下载 geosite 类目失败："
-                f"{category}"
-            )
-            sys.exit(1)
-
-        for line in read_clean_lines(source_file):
-            normalized = normalize_geosite_line(line)
-
-            if normalized:
-                merged_rules.add(normalized)
-
-    sorted_rules = sorted(merged_rules)
-
-    save_plain_txt(
-        CNLITE_PRODUCT_FILE,
-        sorted_rules,
+def write_manifest():
+    if not MANIFEST:
+        raise RuleCollectionError("没有生成任何规则集")
+    MANIFEST_FILE.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST_FILE.write_text(
+        json.dumps(MANIFEST, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
 
 
 def main():
-    prepare_dirs()
-    process_custom_rules()
-    process_trackers()
-    process_loyalsoldier_rules()
-    process_cnlite()
-
-    print("")
-    print("全部资料收集和整理完成。")
+    try:
+        prepare_dirs()
+        process_custom_rules()
+        process_url_rules()
+        process_trackers()
+        process_geo()
+        write_manifest()
+        publish_staged_product()
+    except Exception as error:
+        print(f"\n规则收集失败：{error}", file=sys.stderr)
+        sys.exit(1)
+    print("\n全部资料收集和整理完成。")
     print(f"可读产物目录：{PRODUCT_DIR}")
+    print(f"规则集清单：{MANIFEST_FILE}")
 
 
 if __name__ == "__main__":
